@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vite
+npm-debug.log*
+
+.run
+
+# Documento de trabajo con el enunciado original. Se queda fuera del repo
+# público por llevar contexto personal; borra esta línea si lo quieres publicar.
+INSTRUCCIONES.md

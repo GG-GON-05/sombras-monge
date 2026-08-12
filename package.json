@@ -1,0 +1,27 @@
+{
+  "name": "sombras-monge",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Aplicación educativa de Sistema de Monge: vistas ortogonales y sombras sobre figuras de cubos",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "./scripts/servicios.sh iniciar dev",
+    "stop": "./scripts/servicios.sh parar todos",
+    "restart": "./scripts/servicios.sh reiniciar dev",
+    "status": "./scripts/servicios.sh estado",
+    "logs": "./scripts/servicios.sh logs dev",
+    "preview:start": "./scripts/servicios.sh iniciar preview",
+    "clean": "./scripts/servicios.sh limpiar"
+  },
+  "dependencies": {
+    "three": "^0.180.0",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.7"
+  }
+}
