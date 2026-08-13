@@ -20,13 +20,19 @@ tú tienes que reconstruirla en 3D.
 - Tres niveles, que mueven a la vez el número de cubos, si hay voladizos,
   cuántas vistas se dan (5 o sólo 3), si se dice el número de cubos, si puedes ir
   comparando tus propias vistas y si hay cronómetro.
-- Cada reto tiene un número: **el mismo número da siempre la misma figura**, así
-  que se puede compartir por enlace y resolverlo cada uno por su lado.
+- Cada reto tiene un número: **el mismo número da siempre la misma figura, en el
+  mismo sitio**, así que se puede compartir por enlace y resolverlo cada uno por
+  su lado.
+- La figura cae en un **sitio cualquiera de la rejilla** (apoyada en el suelo,
+  eso sí). Aquí no hay sombras que colocar, así que repartirlas da variedad y
+  además obliga a leer en las vistas *dónde* está la pieza, que también es parte
+  del ejercicio. Si aciertas la forma pero la pones en otro sitio, se te dice con
+  un mensaje propio en vez de un «incorrecto» a secas.
 - Marcador con retos resueltos, racha y mejor tiempo (guardado en el navegador).
 
 **Pistas, graduadas y todas apagadas al empezar.** Cuidado con esto, porque es
 fácil equivocarse: medido sobre 300 retos por nivel, la *zona posible* (la
-envolvente máxima) coincide con la figura en el **100 %** de los fáciles, el 76 %
+envolvente máxima) coincide con la figura en el **100 %** de los fáciles, el 77 %
 de los medios y el 28 % de los difíciles, y en el resto el 90-96 % de sus casillas
 son figura. O sea que enseñarla es prácticamente dar la solución. De menos a más:
 
@@ -108,16 +114,26 @@ subcarpeta. Hay dos caminos:
 
 ## Cómo se maneja
 
-| Acción | Cómo |
-| --- | --- |
-| Girar la vista 3D | arrastrar con el ratón |
-| Zoom | rueda del ratón |
-| Recentrar la cámara | botón *Encuadrar* |
-| Añadir un cubo | clic izquierdo sobre una cara (nace pegado a ella) |
-| Quitar un cubo | clic derecho sobre él |
-| Empezar de cero | *Limpiar todo* y luego clic sobre el suelo |
-| Ver las sombras | botón *Resolver sombras* |
-| Guardar la lámina | botón *Descargar PNG* |
+| Acción | Ratón | Tablet |
+| --- | --- | --- |
+| Girar la vista 3D | arrastrar | arrastrar un dedo |
+| Zoom | rueda | pellizcar |
+| Recentrar la cámara | botón *Encuadrar* | botón *Encuadrar* |
+| Añadir un cubo | clic sobre una cara (nace pegado a ella) | modo **＋ Añadir** y tocar |
+| Quitar un cubo | clic derecho sobre él | modo **− Borrar** y tocar |
+| Empezar de cero | *Limpiar todo* y luego clic sobre el suelo | ídem, tocando |
+| Ver las sombras | botón *Resolver sombras* | ídem |
+| Guardar la lámina | botón *Descargar PNG* | ídem |
+
+**También funciona con el dedo.** Debajo del visor hay dos botones, **＋ Añadir**
+y **− Borrar**, que deciden qué hace un toque; hacen falta en tablet, porque ahí
+no hay clic derecho. Con ratón se puede seguir borrando con el botón derecho sin
+cambiar de modo, y el atajo se deja de anunciar en pantallas táctiles.
+
+La acción se ejecuta **al soltar, y sólo si no has arrastrado**. Si no, girar la
+cámara iría dejando cubos por el camino: con ratón se notaba poco, pero con el
+dedo cada giro habría construido algo. Un segundo dedo (pellizco, giro con dos
+dedos) anula el gesto, porque eso es manejar la cámara y no construir.
 
 La barra de configuración de arriba va por bloques: **Figura** (elegir y cargar
 ejemplos, limpiar), **Rejilla** (de 3×3×3 a 10×10×10), **Luz** (las cuatro
@@ -239,7 +255,7 @@ reutiliza tal cual el motor de proyecciones del modo taller. Detalles que import
 - Si aciertas con una figura **distinta** de la propuesta, cuenta como acierto y se
   te avisa. Midiendo por fuerza bruta sobre 450 retos generados (enumerando todas
   las soluciones posibles dentro de la envolvente), eso pasa en **0 %** de los
-  fáciles, **0,7 %** de los medios y **10 %** de los difíciles — que es justo donde
+  fáciles, **0,7 %** de los medios y en torno al **10 %** de los difíciles — que es justo donde
   cabe esperarlo, porque son los que dan sólo 3 vistas.
 - Si la forma es correcta pero está colocada en otro sitio de la rejilla, se dice
   con un mensaje propio en vez de un «incorrecto» a secas.

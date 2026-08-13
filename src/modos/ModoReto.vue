@@ -46,7 +46,7 @@ const solucionVisible = ref(false)
  * AYUDAS · todas apagadas por omisión, y graduadas de menos a más.
  *
  * Hay que tener cuidado con esto: medido sobre 300 retos por nivel, la envolvente
- * máxima COINCIDE con la figura en el 100 % de los fáciles, el 76 % de los medios
+ * máxima COINCIDE con la figura en el 100 % de los fáciles, el 77 % de los medios
  * y el 28 % de los difíciles (y en el resto, el 90-96 % de sus casillas son
  * figura). O sea que enseñar la envolvente es prácticamente dar la solución. Por
  * eso es la última pista y va avisada, no una comodidad de serie.

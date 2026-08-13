@@ -42,7 +42,6 @@
  */
 
 import {
-  anclarCubos,
   cajaEnvolvente,
   indice,
   listaCubos,
@@ -222,7 +221,7 @@ export const NIVELES = [
     id: 'facil',
     nombre: 'Fácil',
     descripcion: 'Las 5 vistas, pieza pequeña sin voladizos y con solución limpia.',
-    N: 4,
+    N: 5,
     cubos: [4, 6],
     caja: 3,
     voladizos: false,
@@ -237,7 +236,7 @@ export const NIVELES = [
     id: 'medio',
     nombre: 'Medio',
     descripcion: 'Las 5 vistas, más cubos y con aristas ocultas que hay que interpretar.',
-    N: 5,
+    N: 6,
     cubos: [6, 10],
     caja: 4,
     voladizos: false,
@@ -252,7 +251,7 @@ export const NIVELES = [
     id: 'dificil',
     nombre: 'Difícil',
     descripcion: 'Sólo alzado, planta y perfil izquierdo. Con voladizos y a contrarreloj.',
-    N: 5,
+    N: 6,
     cubos: [9, 15],
     caja: 4,
     voladizos: true,
@@ -316,6 +315,39 @@ function crecerFigura(rnd, nivel) {
   return [...cubos.values()]
 }
 
+/**
+ * Coloca la figura en un sitio AL AZAR de la rejilla (siempre apoyada en el suelo).
+ *
+ * En el modo taller las figuras se anclan al fondo a la izquierda, porque así la
+ * sombra tiene toda la rejilla libre por delante. Aquí no hay sombras que valgan,
+ * así que repartirlas da variedad y además obliga a leer en las vistas DÓNDE está
+ * la pieza, que también es parte del ejercicio.
+ *
+ * El azar sale del generador con semilla, así que el reto sigue siendo
+ * reproducible: el mismo número da la misma figura en el mismo sitio.
+ */
+function colocarAlAzar(cubos, N, rnd) {
+  if (!cubos.length) return []
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity
+  let maxX = -Infinity, maxY = -Infinity
+  for (const c of cubos) {
+    if (c.x < minX) minX = c.x
+    if (c.y < minY) minY = c.y
+    if (c.z < minZ) minZ = c.z
+    if (c.x > maxX) maxX = c.x
+    if (c.y > maxY) maxY = c.y
+  }
+
+  const holguraX = Math.max(0, N - (maxX - minX + 1))
+  const holguraY = Math.max(0, N - (maxY - minY + 1))
+  const dx = Math.floor(rnd() * (holguraX + 1)) - minX
+  const dy = Math.floor(rnd() * (holguraY + 1)) - minY
+
+  // La altura no se sortea: la pieza se apoya en el suelo, como en el examen
+  return cubos.map((c) => ({ x: c.x + dx, y: c.y + dy, z: c.z - minZ }))
+}
+
 /** ¿Alguna de las vistas dadas tiene aristas ocultas? Es lo que hace interesante el reto. */
 function tieneAristasOcultas(rejilla, N, idsVistas) {
   for (const id of idsVistas) {
@@ -364,7 +396,7 @@ export function generarReto(semilla, idNivel) {
   let ultima = null
 
   for (let intento = 0; intento < 600; intento++) {
-    const cubos = anclarCubos(crecerFigura(rnd, nivel), N)
+    const cubos = colocarAlAzar(crecerFigura(rnd, nivel), N, rnd)
     const rejilla = rejillaDesdeCubos(cubos, N)
     const estricto = intento < 400
     if (pasaFiltros(rejilla, N, nivel, estricto)) return armarReto(rejilla, N, nivel, semilla)

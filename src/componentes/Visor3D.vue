@@ -49,6 +49,13 @@ const emit = defineEmits(['anadirCubo', 'quitarCubo'])
 
 const contenedor = ref(null)
 
+/**
+ * Qué hace un toque: 'anadir' o 'borrar'. Existe sobre todo por las tablets, que
+ * no tienen clic derecho. Con ratón se puede seguir borrando con el botón derecho
+ * sin cambiar de modo.
+ */
+const modo = ref('anadir')
+
 // --- Objetos de Three.js que sobreviven a todo el ciclo de vida ---
 let escena, camara, renderizador, controles, animando
 let grupoFigura, grupoSombra, sueloMalla, ejesGrupo
@@ -173,17 +180,15 @@ function ajustarTamano() {
 }
 
 /**
- * Encuadra la cámara sobre lo que interesa ver: la pieza si hay alguna, o la
- * rejilla entera si está vacía. La distancia se calcula con el ángulo de visión
- * (y con el del lado más estrecho de la ventana), así que la pieza llena bien el
- * visor tanto en la disposición "lado a lado" como en la apilada.
+ * Caja de lo que se está mirando: la pieza si hay alguna; si no, la zona posible
+ * o la huella del reto; y como último recurso, la rejilla entera. La usan tanto
+ * el encuadre de la cámara como la colocación de los rótulos, para que siempre
+ * estén de acuerdo.
  */
-function colocarCamara(cubos) {
+function cajaDeLoQueSeMira(cubos) {
   const N = props.N
   const caja = new THREE.Box3()
 
-  // Con la figura vacía nos apoyamos en la zona posible del reto, si la hay:
-  // así se arranca ya encuadrado sobre donde toca construir.
   let referencia = cubos
   if (!referencia || !referencia.length) {
     referencia = []
@@ -204,38 +209,219 @@ function colocarCamara(cubos) {
     }
   }
 
-  if (referencia && referencia.length) {
-    for (const c of referencia) {
-      const centro = mundoDesdeCelda(c.x, c.y, c.z, N)
-      caja.expandByPoint(new THREE.Vector3(centro.x - 0.5, centro.y - 0.5, centro.z - 0.5))
-      caja.expandByPoint(new THREE.Vector3(centro.x + 0.5, centro.y + 0.5, centro.z + 0.5))
-    }
-    caja.expandByScalar(0.9) // un poco de aire alrededor
-  } else {
+  if (!referencia.length) {
     caja.set(new THREE.Vector3(-N / 2, 0, -N / 2), new THREE.Vector3(N / 2, N / 4, N / 2))
+    return caja
+  }
+  for (const c of referencia) {
+    const centro = mundoDesdeCelda(c.x, c.y, c.z, N)
+    caja.expandByPoint(new THREE.Vector3(centro.x - 0.5, centro.y - 0.5, centro.z - 0.5))
+    caja.expandByPoint(new THREE.Vector3(centro.x + 0.5, centro.y + 0.5, centro.z + 0.5))
+  }
+  return caja
+}
+
+/** Dirección desde la que se mira, siempre la misma: de frente, a la derecha y en alto. */
+const DIRECCION_CAMARA = new THREE.Vector3(0.9, 0.78, 1.15).normalize()
+
+/**
+ * Encuadra la cámara sobre lo que interesa ver: la pieza (o la rejilla, si está
+ * vacía) más los cuatro rótulos de orientación.
+ *
+ * Se ajusta sobre los PUNTOS de verdad, no sobre la caja que los envuelve. Es
+ * importante: mirando en diagonal, las esquinas de esa caja caen en zonas donde
+ * no hay nada, y ajustar a ellas alejaba la cámara casi un tercio más de lo
+ * necesario (se notaba mucho con la rejilla vacía de un reto).
+ *
+ * Se trabaja en los ejes de la PANTALLA (derecha, arriba, fondo). Para cada
+ * punto, la distancia mínima que lo deja dentro del tronco de visión es
+ * desvío/tangente-del-ángulo + su fondo; la mayor de todas es la buena.
+ */
+function colocarCamara(cajaBase) {
+  const derecha = new THREE.Vector3().crossVectors(DIRECCION_CAMARA, new THREE.Vector3(0, 1, 0)).normalize()
+  const arriba = new THREE.Vector3().crossVectors(derecha, DIRECCION_CAMARA).normalize()
+
+  // Puntos a encajar: las esquinas de la caja de lo que se mira...
+  const puntos = []
+  for (let i = 0; i < 8; i++) {
+    puntos.push(new THREE.Vector3(
+      i & 1 ? cajaBase.max.x : cajaBase.min.x,
+      i & 2 ? cajaBase.max.y : cajaBase.min.y,
+      i & 4 ? cajaBase.max.z : cajaBase.min.z,
+    ))
+  }
+  // ...y las de cada rótulo, que al ser carteles que miran a la cámara ocupan su
+  // ancho sobre el eje "derecha" y su alto sobre el eje "arriba".
+  for (const rotulo of rotulos) {
+    const { ancho, alto } = rotulo.userData.medio
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        puntos.push(
+          rotulo.position.clone()
+            .addScaledVector(derecha, ancho * sx)
+            .addScaledVector(arriba, alto * sy)
+        )
+      }
+    }
   }
 
-  const centro = caja.getCenter(new THREE.Vector3())
-  const radio = Math.max(caja.getSize(new THREE.Vector3()).length() / 2, 1.2)
+  // Recuadro que ocupan en la pantalla, para centrar en él
+  let uMin = Infinity, uMax = -Infinity
+  let vMin = Infinity, vMax = -Infinity
+  let wMin = Infinity, wMax = -Infinity
+  for (const punto of puntos) {
+    const u = punto.dot(derecha), v = punto.dot(arriba), w = punto.dot(DIRECCION_CAMARA)
+    uMin = Math.min(uMin, u); uMax = Math.max(uMax, u)
+    vMin = Math.min(vMin, v); vMax = Math.max(vMax, v)
+    wMin = Math.min(wMin, w); wMax = Math.max(wMax, w)
+  }
+  const u0 = (uMin + uMax) / 2, v0 = (vMin + vMax) / 2, w0 = (wMin + wMax) / 2
 
-  const anguloVertical = (camara.fov * Math.PI) / 180
-  const anguloHorizontal = 2 * Math.atan(Math.tan(anguloVertical / 2) * camara.aspect)
-  const distancia = radio / Math.sin(Math.min(anguloVertical, anguloHorizontal) / 2)
+  // (derecha, arriba, DIRECCION_CAMARA) es una base ortonormal: el centro se
+  // reconstruye combinándolos.
+  const centro = new THREE.Vector3()
+    .addScaledVector(derecha, u0)
+    .addScaledVector(arriba, v0)
+    .addScaledVector(DIRECCION_CAMARA, w0)
 
-  const direccion = new THREE.Vector3(0.9, 0.78, 1.15).normalize()
-  camara.position.copy(centro).addScaledVector(direccion, distancia)
+  const tanVertical = Math.tan((camara.fov * Math.PI) / 360)
+  const tanHorizontal = tanVertical * camara.aspect
+
+  let distancia = 1.5
+  for (const punto of puntos) {
+    const fondo = punto.dot(DIRECCION_CAMARA) - w0
+    const aLoAncho = Math.abs(punto.dot(derecha) - u0) / tanHorizontal + fondo
+    const aLoAlto = Math.abs(punto.dot(arriba) - v0) / tanVertical + fondo
+    distancia = Math.max(distancia, aLoAncho, aLoAlto)
+  }
+
+  camara.position.copy(centro).addScaledVector(DIRECCION_CAMARA, distancia * 1.04)
   controles.target.copy(centro)
   controles.update()
 }
 
-/** Rejilla del suelo y ejes de referencia (no dependen de la figura). */
+// ---------------------------------------------------------------------------
+//  RÓTULOS DE ORIENTACIÓN
+// ---------------------------------------------------------------------------
+/**
+ * Palabras flotando en los cuatro lados del suelo, para saber siempre qué lado
+ * es cuál por mucho que se gire la cámara. Es lo que evita armar la pieza girada
+ * al leerla de las vistas: en la planta, "abajo" es el FRENTE.
+ *
+ * Se hacen con sprites (un trozo de lienzo 2D pegado a un plano que siempre
+ * mira a la cámara), así que el texto se lee recto desde cualquier ángulo.
+ */
+// `posicion` recibe la caja de lo que se está mirando (la pieza, o la rejilla si
+// está vacía) y devuelve dónde va el rótulo: pegado a ese lado, un poco por fuera.
+const LADOS = [
+  { texto: 'FRENTE', destacado: true, posicion: (c) => [c.medioX, BAJO, c.maxZ + 1.15] },
+  { texto: 'ATRÁS', destacado: false, posicion: (c) => [c.medioX, BAJO, c.minZ - 1.15] },
+  { texto: 'IZQUIERDA', destacado: false, posicion: (c) => [c.minX - 1.0, ALTO, c.medioZ] },
+  { texto: 'DERECHA', destacado: false, posicion: (c) => [c.maxX + 1.0, ALTO, c.medioZ] },
+]
+// Casi a ras de suelo, para apoyarse en el plano y no montarse sobre la pieza.
+// Los dos pares van a alturas distintas: si estuvieran todos igual, al mirar casi
+// desde el horizonte la perspectiva los aplasta en la misma línea y se pisan.
+const BAJO = 0.14
+const ALTO = 0.75
+
+let rotulos = []
+
+function crearRotulo(texto, destacado) {
+  const RESOLUCION = 4 // píxeles reales por unidad de lienzo, para que no pixele
+  const fuente = '700 12px system-ui, -apple-system, sans-serif'
+
+  const medidor = document.createElement('canvas').getContext('2d')
+  medidor.font = fuente
+  const ancho = Math.ceil(medidor.measureText(texto).width) + 16
+  const alto = 18
+
+  const lienzo = document.createElement('canvas')
+  lienzo.width = ancho * RESOLUCION
+  lienzo.height = alto * RESOLUCION
+  const ctx = lienzo.getContext('2d')
+  ctx.scale(RESOLUCION, RESOLUCION)
+  ctx.font = fuente
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.letterSpacing = '1px' // si el navegador no lo soporta, lo ignora sin más
+  // Un halo oscuro detrás para que se lea aunque quede sobre la pieza clara
+  ctx.strokeStyle = 'rgba(10, 15, 26, 0.85)'
+  ctx.lineWidth = 3
+  ctx.strokeText(texto, ancho / 2, alto / 2)
+  ctx.fillStyle = destacado ? '#ffcf94' : '#9fb8d6'
+  ctx.fillText(texto, ancho / 2, alto / 2)
+
+  const textura = new THREE.CanvasTexture(lienzo)
+  textura.colorSpace = THREE.SRGBColorSpace
+  // depthTest a false para que la pieza no los tape nunca: son una referencia,
+  // no un objeto de la escena. El halo oscuro los mantiene legibles encima.
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: textura, transparent: true, depthWrite: false, depthTest: false,
+    })
+  )
+  sprite.renderOrder = 10
+  // Alto del cartel en unidades del mundo (una unidad = un cubo). Es lo que
+  // manda el tamaño del texto en pantalla: subirlo agranda las letras.
+  const altoMundo = 0.3
+  const anchoMundo = (ancho / alto) * altoMundo
+  sprite.scale.set(anchoMundo, altoMundo, 1)
+  // Medias medidas, para que el encuadre pueda tenerlas en cuenta
+  sprite.userData.medio = { ancho: anchoMundo / 2, alto: altoMundo / 2 }
+  sprite.raycast = () => {}
+  return sprite
+}
+
+/** Rejilla del suelo, rótulos de los lados y marca del frente. */
 function reconstruirEstatico() {
   const N = props.N
-  ejesGrupo.clear()
-  sueloMalla.scale.set(N, N, 1)
 
-  const rejillaSuelo = new THREE.GridHelper(N, N, 0x3a4a68, 0x2a3448)
-  ejesGrupo.add(rejillaSuelo)
+  // Los sprites llevan textura propia: hay que liberarla al rehacerlos
+  for (const r of rotulos) {
+    r.material.map?.dispose()
+    r.material.dispose()
+  }
+  rotulos = []
+  for (const hijo of ejesGrupo.children) hijo.geometry?.dispose()
+  ejesGrupo.clear()
+
+  sueloMalla.scale.set(N, N, 1)
+  ejesGrupo.add(new THREE.GridHelper(N, N, 0x3a4a68, 0x2a3448))
+
+  // Borde del frente resaltado: es el lado de referencia (Y = 0)
+  const bordeFrente = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-N / 2, 0.01, N / 2),
+      new THREE.Vector3(N / 2, 0.01, N / 2),
+    ]),
+    new THREE.LineBasicMaterial({ color: 0xd8a463 })
+  )
+  ejesGrupo.add(bordeFrente)
+
+  for (const lado of LADOS) {
+    const sprite = crearRotulo(lado.texto, lado.destacado)
+    sprite.userData.lado = lado
+    rotulos.push(sprite)
+    ejesGrupo.add(sprite)
+  }
+}
+
+/**
+ * Recoloca los rótulos alrededor de lo que se está mirando. Van pegados a la
+ * pieza (no a los bordes de la rejilla) para que entren siempre en el encuadre,
+ * que enfoca la pieza.
+ */
+function colocarRotulos(caja) {
+  const referencia = {
+    minX: caja.min.x, maxX: caja.max.x,
+    minZ: caja.min.z, maxZ: caja.max.z,
+    medioX: (caja.min.x + caja.max.x) / 2,
+    medioZ: (caja.min.z + caja.max.z) / 2,
+  }
+  for (const sprite of rotulos) {
+    sprite.position.set(...sprite.userData.lado.posicion(referencia))
+  }
 }
 
 /** Limpia un grupo liberando la memoria de sus geometrías. */
@@ -286,7 +472,11 @@ function reconstruirFigura() {
   // Reencuadramos al empezar y cuando la figura cambia "de golpe" (cargar un
   // ejemplo, limpiar, un reto nuevo…). Al poner o quitar cubos de uno en uno la
   // cámara se queda quieta, que es lo que espera quien está modelando.
-  if (primerDibujado || Math.abs(cubos.length - cubosAnteriores) > 1) colocarCamara(cubos)
+  // Primero los rótulos (van pegados a la pieza y se recolocan siempre que
+  // cambia) y después la cámara, que necesita saber dónde han quedado.
+  const caja = cajaDeLoQueSeMira(cubos)
+  colocarRotulos(caja)
+  if (primerDibujado || Math.abs(cubos.length - cubosAnteriores) > 1) colocarCamara(caja)
   primerDibujado = false
   cubosAnteriores = cubos.length
 
@@ -396,8 +586,12 @@ function coordenadasPuntero(evento) {
   puntero.y = -((evento.clientY - r.top) / r.height) * 2 + 1
 }
 
-function alPulsar(evento) {
-  if (evento.button !== 0 && evento.button !== 2) return
+/**
+ * Ejecuta la acción sobre la casilla que haya bajo el puntero.
+ * `borrar` a true quita el cubo tocado; a false añade uno pegado a la cara
+ * tocada (o lo pone en el suelo, si no se ha tocado ninguna pieza).
+ */
+function actuarEn(evento, borrar) {
   coordenadasPuntero(evento)
   raycaster.setFromCamera(puntero, camara)
 
@@ -409,11 +603,11 @@ function alPulsar(evento) {
     const celda = corte.object.userData.celda
     if (!celda) return
 
-    if (evento.button === 2) {
+    if (borrar) {
       emit('quitarCubo', celda)
       return
     }
-    // Clic izquierdo: la normal de la cara tocada indica hacia dónde crece.
+    // Añadir: la normal de la cara tocada indica hacia dónde crece.
     const n = corte.face.normal // en coords de Three: (x, y=altura, z)
     const nueva = {
       x: celda.x + Math.round(n.x),
@@ -426,8 +620,8 @@ function alPulsar(evento) {
     return
   }
 
-  // No hemos tocado ningún cubo: probamos con el suelo (para empezar de cero).
-  if (evento.button !== 0) return
+  // No hemos tocado ninguna pieza: probamos con el suelo (para empezar de cero).
+  if (borrar) return
   const cortesSuelo = raycaster.intersectObject(sueloMalla, false)
   if (!cortesSuelo.length) return
   const p = cortesSuelo[0].point
@@ -441,6 +635,60 @@ function alPulsar(evento) {
   }
 }
 
+/**
+ * ¿TOQUE O ARRASTRE?
+ * ------------------
+ * La acción se hace al SOLTAR, y sólo si el dedo (o el ratón) casi no se ha
+ * movido. Antes se hacía al pulsar, y eso quería decir que arrastrar para girar
+ * la cámara colocaba además un cubo. Con ratón se notaba poco; en una tablet, en
+ * cambio, cada gesto de girar habría dejado cubos por el camino.
+ *
+ * Si aparece un segundo dedo (pellizco para acercar, giro con dos dedos) el gesto
+ * se anula: eso es manejar la cámara, no construir.
+ */
+const MOVIMIENTO_MAXIMO = 10 // px que se pueden mover sin dejar de ser un toque
+const DURACION_MAXIMA = 900  // ms; una pulsación muy larga tampoco cuenta
+
+const punterosActivos = new Set()
+let gesto = null
+
+function alPulsar(evento) {
+  if (evento.button !== 0 && evento.button !== 2) return
+  punterosActivos.add(evento.pointerId)
+  if (punterosActivos.size > 1) {
+    if (gesto) gesto.valido = false // hay más de un dedo: es un gesto de cámara
+    return
+  }
+  gesto = {
+    id: evento.pointerId,
+    x: evento.clientX,
+    y: evento.clientY,
+    desde: Date.now(),
+    boton: evento.button,
+    valido: true,
+  }
+}
+
+function alMoverPuntero(evento) {
+  if (!gesto || gesto.id !== evento.pointerId || !gesto.valido) return
+  const recorrido = Math.hypot(evento.clientX - gesto.x, evento.clientY - gesto.y)
+  if (recorrido > MOVIMIENTO_MAXIMO) gesto.valido = false
+}
+
+function alSoltar(evento) {
+  punterosActivos.delete(evento.pointerId)
+  if (!gesto || gesto.id !== evento.pointerId) return
+
+  const suyo = gesto
+  gesto = null
+  if (!suyo.valido || Date.now() - suyo.desde > DURACION_MAXIMA) return
+
+  // El clic derecho borra siempre (atajo de ratón); con el botón izquierdo o el
+  // dedo manda el modo elegido en los botones de debajo del visor.
+  const borrar = suyo.boton === 2 || modo.value === 'borrar'
+  actuarEn(evento, borrar)
+}
+
 function evitarMenu(evento) {
   evento.preventDefault()
 }
@@ -452,6 +700,9 @@ onMounted(() => {
   crearEscena()
   const lienzo = renderizador.domElement
   lienzo.addEventListener('pointerdown', alPulsar)
+  lienzo.addEventListener('pointermove', alMoverPuntero)
+  lienzo.addEventListener('pointerup', alSoltar)
+  lienzo.addEventListener('pointercancel', alSoltar)
   lienzo.addEventListener('contextmenu', evitarMenu)
 })
 
@@ -460,6 +711,9 @@ onBeforeUnmount(() => {
   observadorTamano?.disconnect()
   const lienzo = renderizador?.domElement
   lienzo?.removeEventListener('pointerdown', alPulsar)
+  lienzo?.removeEventListener('pointermove', alMoverPuntero)
+  lienzo?.removeEventListener('pointerup', alSoltar)
+  lienzo?.removeEventListener('pointercancel', alSoltar)
   lienzo?.removeEventListener('contextmenu', evitarMenu)
   controles?.dispose()
   renderizador?.dispose()
@@ -482,22 +736,48 @@ watch(
 
 /** Reencuadra la cámara sobre la pieza (lo usa el botón "Encuadrar"). */
 function encuadrar() {
-  colocarCamara(listaCubos(props.rejilla, props.N))
+  const cubos = listaCubos(props.rejilla, props.N)
+  const caja = cajaDeLoQueSeMira(cubos)
+  colocarRotulos(caja)
+  colocarCamara(caja)
 }
 defineExpose({ encuadrar })
 </script>
 
 <template>
   <div class="visor">
-    <div ref="contenedor" class="lienzo3d"></div>
-    <div class="pie3d">
-      <p class="ayuda">
-        <strong>Girar:</strong> arrastrar · <strong>Zoom:</strong> rueda ·
-        <strong>Añadir cubo:</strong> clic sobre una cara ·
-        <strong>Borrar cubo:</strong> clic derecho
-      </p>
+    <div ref="contenedor" class="lienzo3d" :class="modo"></div>
+
+    <div class="barra">
+      <div class="conmutador" role="group" aria-label="Qué hace un toque">
+        <button
+          class="opcion"
+          :class="{ activo: modo === 'anadir' }"
+          :aria-pressed="modo === 'anadir'"
+          title="Al tocar, añade un cubo pegado a la cara tocada"
+          @click="modo = 'anadir'"
+        >
+          ＋ Añadir
+        </button>
+        <button
+          class="opcion borrar"
+          :class="{ activo: modo === 'borrar' }"
+          :aria-pressed="modo === 'borrar'"
+          title="Al tocar, quita el cubo tocado"
+          @click="modo = 'borrar'"
+        >
+          − Borrar
+        </button>
+      </div>
       <button class="btn" @click="encuadrar">Encuadrar</button>
     </div>
+
+    <p class="ayuda">
+      <strong>Girar:</strong> arrastrar (o dos dedos) · <strong>Zoom:</strong> rueda o pellizco ·
+      <strong>{{ modo === 'anadir' ? 'Añadir' : 'Borrar' }}:</strong> tocar sin arrastrar<span
+        class="soloRaton"
+      > · <strong>Borrar sin cambiar de modo:</strong> clic derecho</span>
+    </p>
   </div>
 </template>
 
@@ -519,8 +799,10 @@ defineExpose({ encuadrar })
   overflow: hidden;
   border: 1px solid var(--borde);
   background: #0f1420;
-  cursor: crosshair;
 }
+/* El cursor dice en qué modo estás sin tener que mirar los botones */
+.lienzo3d.anadir { cursor: crosshair; }
+.lienzo3d.borrar { cursor: not-allowed; }
 /* El tamaño en pantalla lo manda el CSS; el número de píxeles reales lo pone
    Three.js según la densidad del monitor (pantallas Retina). */
 .lienzo3d :deep(canvas) {
@@ -530,7 +812,7 @@ defineExpose({ encuadrar })
   width: 100% !important;
   height: 100% !important;
 }
-.pie3d {
+.barra {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -543,5 +825,33 @@ defineExpose({ encuadrar })
   color: var(--tenue);
   line-height: 1.5;
 }
+/* El atajo de clic derecho no existe en una pantalla táctil: se oculta ahí */
+@media (hover: none) and (pointer: coarse) {
+  .soloRaton { display: none; }
+}
+
+/* Conmutador Añadir / Borrar. Botones grandes, que se usan con el dedo. */
+.conmutador {
+  display: flex;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+.opcion {
+  border: 0;
+  background: transparent;
+  color: var(--tenue);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 40px; /* zona de toque cómoda en tablet */
+}
+.opcion + .opcion { border-left: 1px solid var(--borde); }
+.opcion:hover { background: #f3f6fa; color: var(--texto); }
+.opcion.activo { background: var(--acento); color: #fff; }
+.opcion.borrar.activo { background: #a8392b; }
 .ayuda strong { color: var(--texto); font-weight: 600; }
 </style>
