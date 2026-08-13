@@ -1,170 +1,67 @@
 <script setup>
 /**
  * ============================================================================
- *  SISTEMA DE MONGE · Vistas ortogonales y sombras
+ *  SISTEMA DE MONGE · Componente raíz
  * ============================================================================
- *  Componente raíz: guarda el ESTADO de la aplicación (la figura, el tamaño de
- *  la rejilla, la dirección de la luz…) y lo reparte entre los tres
- *  componentes hijos:
+ *  Sólo hace de armazón: la cabecera, las pestañas y decidir qué modo se
+ *  muestra. Cada modo se apaña con su propio estado.
  *
- *      <PanelControles>  → botones
- *      <Visor3D>         → modelado en 3D con Three.js
- *      <LienzoVistas>    → las 5 vistas en 2D con sus sombras
+ *      <ModoTaller>  construir una figura y ver sus vistas y sombras
+ *      <ModoReto>    al revés: te dan las vistas y hay que armar la figura
  *
- *  NOTA SOBRE LA REACTIVIDAD: la rejilla se guarda en un `shallowRef` y NUNCA
- *  se modifica en el sitio; siempre se crea una copia nueva. Así Vue detecta
- *  el cambio de forma fiable y barata (una rejilla de 7×7×7 son 343 casillas).
+ *  La pestaña activa se guarda en el hash de la URL (#/taller, #/reto…), así
+ *  que se puede compartir un enlace directo a un reto concreto.
  */
-import { computed, ref, shallowRef } from 'vue'
-import PanelControles from './componentes/PanelControles.vue'
-import Visor3D from './componentes/Visor3D.vue'
-import LienzoVistas from './componentes/LienzoVistas.vue'
-import {
-  EJEMPLOS,
-  indice,
-  listaCubos,
-  rejillaDesdeEjemplo,
-  rejillaVacia,
-} from './logica/geometria.js'
-import { DIRECCIONES_LUZ, propagacion } from './logica/sombras.js'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import ModoTaller from './modos/ModoTaller.vue'
+import ModoReto from './modos/ModoReto.vue'
+import { irA, leerRuta } from './logica/ruta.js'
 
-// ---------------------------------------------------------------------------
-//  ESTADO
-// ---------------------------------------------------------------------------
-const N = ref(6)
-const rejilla = shallowRef(rejillaDesdeEjemplo(EJEMPLOS[0], N.value))
-// Luz por defecto: la del examen (foco arriba-izquierda-DETRÁS), que en la
-// planta lanza la sombra hacia la derecha y hacia abajo.
-const idLuz = ref('SIT')
-const sombrasActivas = ref(false)
-const mostrarOcultas = ref(true)
-const disposicion = ref('lado') // 'lado' = uno junto al otro · 'apilado' = 3D arriba
-const refVistas = ref(null)
+const PESTANAS = [
+  { id: 'taller', nombre: 'Taller', lema: 'Construye la figura y mira qué vistas y sombras da.' },
+  { id: 'reto', nombre: 'Reto', lema: 'Te damos las vistas: arma la figura que las cumple.' },
+]
 
-const luz = computed(() => DIRECCIONES_LUZ.find((l) => l.id === idLuz.value) ?? DIRECCIONES_LUZ[0])
-const dirLuz = computed(() => luz.value.vector)
-const numCubos = computed(() => listaCubos(rejilla.value, N.value).length)
+const ruta = ref(leerRuta())
+const modo = computed(() => ruta.value.modo)
+const pestanaActiva = computed(() => PESTANAS.find((p) => p.id === modo.value) ?? PESTANAS[0])
 
-const textoPropagacion = computed(() => {
-  const p = propagacion(dirLuz.value)
-  return `(${p.map((c) => (c > 0 ? '+' : '') + c).join(', ')})`
+function sincronizar() {
+  ruta.value = leerRuta()
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', sincronizar)
+  // Si se entra sin hash, dejamos la ruta escrita para que el enlace sea copiable
+  if (!window.location.hash) irA('taller', {}, true)
 })
-
-// ---------------------------------------------------------------------------
-//  ACCIONES SOBRE LA FIGURA (siempre devolviendo una rejilla nueva)
-// ---------------------------------------------------------------------------
-function anadirCubo({ x, y, z }) {
-  const nueva = rejilla.value.slice()
-  nueva[indice(x, y, z, N.value)] = true
-  rejilla.value = nueva
-}
-
-function quitarCubo({ x, y, z }) {
-  const nueva = rejilla.value.slice()
-  nueva[indice(x, y, z, N.value)] = false
-  rejilla.value = nueva
-}
-
-function limpiar() {
-  rejilla.value = rejillaVacia(N.value)
-}
-
-function cargarEjemplo(id) {
-  const ejemplo = EJEMPLOS.find((e) => e.id === id)
-  if (!ejemplo) return
-  rejilla.value = rejillaDesdeEjemplo(ejemplo, N.value)
-}
-
-function cambiarN(nuevo) {
-  // La rejilla crece (o se recorta) desde la esquina IZQUIERDA-FONDO-SUELO, que
-  // es donde se anclan las figuras: así la pieza no se mueve de sitio respecto
-  // al fondo y sigue teniendo delante todo el hueco para la sombra.
-  const cubos = listaCubos(rejilla.value, N.value)
-  const desplazamientoY = nuevo - N.value
-  const nueva = rejillaVacia(nuevo)
-  for (const c of cubos) {
-    const y = c.y + desplazamientoY
-    if (c.x < nuevo && c.z < nuevo && y >= 0 && y < nuevo) {
-      nueva[indice(c.x, y, c.z, nuevo)] = true
-    }
-  }
-  N.value = nuevo
-  rejilla.value = nueva
-}
+onBeforeUnmount(() => window.removeEventListener('hashchange', sincronizar))
 </script>
 
 <template>
   <div class="app">
     <header class="cabecera">
-      <div>
-        <h1>Sistema de Monge · Vistas y Sombras</h1>
-        <p class="lema">
-          Modela la pieza con cubos, comprueba las 5 vistas ortogonales y resuelve las sombras.
-        </p>
+      <div class="titulo">
+        <h1>Sistema de Monge</h1>
+        <p class="lema">{{ pestanaActiva.lema }}</p>
       </div>
-      <div class="luz-info">
-        <span class="clave">Dirección al foco</span>
-        <strong>({{ dirLuz.join(', ') }})</strong>
-        <span class="clave">La luz viaja hacia</span>
-        <strong>{{ textoPropagacion }}</strong>
-      </div>
+
+      <nav class="pestanas" aria-label="Modos">
+        <button
+          v-for="p in PESTANAS"
+          :key="p.id"
+          class="pestana"
+          :class="{ activa: p.id === modo }"
+          :aria-current="p.id === modo ? 'page' : undefined"
+          @click="irA(p.id)"
+        >
+          {{ p.nombre }}
+        </button>
+      </nav>
     </header>
 
-    <PanelControles
-      :N="N"
-      :id-luz="idLuz"
-      :disposicion="disposicion"
-      :sombras-activas="sombrasActivas"
-      :mostrar-ocultas="mostrarOcultas"
-      :num-cubos="numCubos"
-      @limpiar="limpiar"
-      @cargar-ejemplo="cargarEjemplo"
-      @cambiar-n="cambiarN"
-      @cambiar-luz="(id) => (idLuz = id)"
-      @cambiar-disposicion="(modo) => (disposicion = modo)"
-      @alternar-sombras="sombrasActivas = !sombrasActivas"
-      @alternar-ocultas="mostrarOcultas = !mostrarOcultas"
-      @descargar="refVistas?.descargar()"
-    />
-
-    <main class="tablero" :class="disposicion">
-      <section class="columna">
-        <h2>1 · Armar la pieza</h2>
-        <Visor3D
-          :rejilla="rejilla"
-          :N="N"
-          :dir-luz="dirLuz"
-          :sombras-activas="sombrasActivas"
-          @anadir-cubo="anadirCubo"
-          @quitar-cubo="quitarCubo"
-        />
-      </section>
-
-      <section class="columna">
-        <h2>2 · Vistas ortogonales <span class="sutil">(disposición del examen)</span></h2>
-        <LienzoVistas
-          ref="refVistas"
-          :rejilla="rejilla"
-          :N="N"
-          :dir-luz="dirLuz"
-          :sombras-activas="sombrasActivas"
-          :mostrar-ocultas="mostrarOcultas"
-        />
-      </section>
-    </main>
-
-    <footer class="pie">
-      <p>
-        <strong>Ejes:</strong> X crece hacia la derecha · Y crece hacia atrás (Y = 0 es el frente) ·
-        Z crece hacia arriba (Z = 0 es el suelo).
-        <strong>Sombra propia:</strong> una cara está iluminada si
-        <em>normal · dirección al foco &gt; 0</em>.
-        <strong>Sombra arrojada:</strong> se resuelve sólo en la <em>planta</em>, que es donde de
-        verdad se posa (en el suelo, y sobre las caras superiores de la pieza cuando algo más alto
-        las tapa). En las otras cuatro vistas se dibujan los <em>rayos a 45°</em> hasta su línea de
-        tierra: de ese punto sale la referencia con la que se lleva la sombra a la planta.
-      </p>
-    </footer>
+    <ModoTaller v-if="modo === 'taller'" />
+    <ModoReto v-else :parametros="ruta.parametros" />
   </div>
 </template>
 
@@ -183,6 +80,8 @@ function cambiarN(nuevo) {
   align-items: flex-end;
   gap: 20px;
   flex-wrap: wrap;
+  border-bottom: 1px solid var(--borde);
+  padding-bottom: 10px;
 }
 h1 {
   margin: 0;
@@ -190,46 +89,28 @@ h1 {
   letter-spacing: -0.01em;
 }
 .lema { margin: 4px 0 0; color: var(--tenue); font-size: 13px; }
-.luz-info {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.luz-info .clave { color: var(--tenue); }
-.luz-info strong { color: var(--acento); }
 
-.tablero {
-  display: grid;
-  gap: 18px;
-  align-items: start;
+.pestanas {
+  display: flex;
+  gap: 0;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
 }
-/* Uno junto al otro */
-.tablero.lado { grid-template-columns: minmax(320px, 5fr) minmax(360px, 6fr); }
-/* Visor 3D arriba y lámina abajo, cada uno a todo el ancho */
-.tablero.apilado { grid-template-columns: 1fr; }
-@media (max-width: 1020px) {
-  .tablero.lado { grid-template-columns: 1fr; }
-}
-.columna { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.columna h2 {
-  margin: 0;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.pestana {
+  border: 0;
+  background: transparent;
   color: var(--tenue);
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 20px;
+  cursor: pointer;
 }
-.sutil { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.pie {
-  border-top: 1px solid var(--borde);
-  padding-top: 12px;
-  color: var(--tenue);
-  font-size: 12px;
-  line-height: 1.7;
+.pestana + .pestana { border-left: 1px solid var(--borde); }
+.pestana:hover { background: #f3f6fa; color: var(--texto); }
+.pestana.activa {
+  background: var(--acento);
+  color: #fff;
 }
-.pie strong { color: var(--texto); }
-.pie p { margin: 0; }
 </style>

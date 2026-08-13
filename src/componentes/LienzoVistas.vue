@@ -26,9 +26,23 @@ import {
 const props = defineProps({
   rejilla: { type: Array, required: true },
   N: { type: Number, required: true },
-  dirLuz: { type: Array, required: true },
-  sombrasActivas: { type: Boolean, required: true },
-  mostrarOcultas: { type: Boolean, required: true },
+  dirLuz: { type: Array, default: () => [-1, 1, 1] },
+  sombrasActivas: { type: Boolean, default: false },
+  mostrarOcultas: { type: Boolean, default: true },
+
+  // --- Lo que sigue sólo lo usa el MODO RETO ---
+  /**
+   * Qué vistas se dibujan; las que no estén salen en blanco, como "no dada".
+   * `null` significa "todas" (es lo que quiere el modo taller).
+   */
+  vistasVisibles: { type: Array, default: null },
+  /** Oculta la leyenda de debajo (en el reto estorba). */
+  ocultarLeyenda: { type: Boolean, default: false },
+  /**
+   * Dibuja encima, en rojo, las aristas de OTRA figura, sólo en las vistas
+   * indicadas. Es la corrección: se ve de un golpe en qué se desvía tu figura.
+   */
+  superposicion: { type: Object, default: null },
 })
 
 const lienzo = ref(null)
@@ -61,6 +75,8 @@ const C = {
   tramaSombra: 'rgba(40, 55, 92, 0.75)',
   titulo: '#1f2937',
   tenue: '#8a94a6',
+  error: '#c0392b',
+  errorFondo: 'rgba(192, 57, 43, 0.07)',
 }
 
 /**
@@ -76,6 +92,11 @@ const datos = computed(() => {
   const sombraPlanta = sombrasActivas ? sombraArrojadaEnPlanta(cubos, N, dirLuz) : []
 
   const vistas = VISTAS.map((vista) => {
+    const visible = !props.vistasVisibles || props.vistasVisibles.includes(vista.id)
+    if (!visible) {
+      return { vista, visible: false, segmentos: [], silueta: [], sombra: [], rayos: { segmentos: [], impactos: [] }, enSombraPropia: false, diff: [] }
+    }
+
     const T = matrizDeVista(rejilla, N, vista)
     const { segmentos, silueta } = calcularAristas(T, N)
     const esPlanta = vista.id === 'planta'
@@ -88,7 +109,14 @@ const datos = computed(() => {
       : { segmentos: [], impactos: [] }
     const enSombraPropia = sombrasActivas && cubos.length > 0 && siluetaEnSombraPropia(vista, dirLuz)
 
-    return { vista, segmentos, silueta, sombra, rayos, enSombraPropia }
+    // Aristas de la otra figura, para la corrección del modo reto
+    let diff = []
+    const sup = props.superposicion
+    if (sup?.rejilla && sup.vistas?.includes(vista.id)) {
+      diff = calcularAristas(matrizDeVista(sup.rejilla, N, vista), N).segmentos
+    }
+
+    return { vista, visible: true, segmentos, silueta, sombra, rayos, enSombraPropia, diff }
   })
 
   // La sombra de la planta puede salirse de la rejilla: ampliamos el encuadre lo
@@ -187,7 +215,8 @@ function dibujarLineasDeTierra(ctx, { S, W, H, N, margen, escala, despX, despY }
 
 function dibujarPanel(ctx, d, ctx2) {
   const { ox, oy, S, N, escala, px, py, hayCubos } = ctx2
-  const { vista, segmentos, silueta, sombra, rayos, enSombraPropia } = d
+  const { vista, visible, segmentos, silueta, sombra, rayos, enSombraPropia, diff } = d
+  const conDiff = diff.length > 0
 
   ctx.save()
   ctx.beginPath()
@@ -197,12 +226,17 @@ function dibujarPanel(ctx, d, ctx2) {
   // --- Fondo del panel y título ---
   ctx.fillStyle = C.papel
   ctx.fillRect(ox, oy, S, S)
-  ctx.strokeStyle = C.borde
-  ctx.lineWidth = 1
+  if (conDiff) {
+    // La vista que no cuadra se tiñe para localizarla de un vistazo
+    ctx.fillStyle = C.errorFondo
+    ctx.fillRect(ox, oy, S, S)
+  }
+  ctx.strokeStyle = conDiff ? C.error : C.borde
+  ctx.lineWidth = conDiff ? 1.6 : 1
   ctx.strokeRect(ox + 0.5, oy + 0.5, S - 1, S - 1)
 
   ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = C.titulo
+  ctx.fillStyle = conDiff ? C.error : C.titulo
   ctx.font = '600 11px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'left'
   ctx.fillText(vista.nombre, ox + 8, oy + 15)
@@ -214,6 +248,16 @@ function dibujarPanel(ctx, d, ctx2) {
   if (anchoTitulo + ctx.measureText(vista.subtitulo).width + 24 < S) {
     ctx.textAlign = 'right'
     ctx.fillText(vista.subtitulo, ox + S - 8, oy + 15)
+  }
+
+  // --- Vista NO DADA (modo reto en dificultad alta) ---
+  if (!visible) {
+    ctx.fillStyle = C.tenue
+    ctx.font = 'italic 11px system-ui, -apple-system, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('vista no dada', ox + S / 2, oy + S / 2)
+    ctx.restore()
+    return
   }
 
   // --- Rejilla de referencia (el cubo N×N donde vive la figura) ---
@@ -316,12 +360,33 @@ function dibujarPanel(ctx, d, ctx2) {
   }
   ctx.stroke()
 
+  // --- CORRECCIÓN: aristas de TU figura encima, en rojo ---
+  // Van al final para que se lean por encima del dibujo correcto: donde el rojo
+  // no coincide con el negro, ahí está el fallo.
+  if (conDiff) {
+    ctx.strokeStyle = C.error
+    ctx.lineWidth = 1.6
+    ctx.setLineDash([6, 3])
+    ctx.beginPath()
+    for (const s of diff) {
+      ctx.moveTo(px(s.x1), py(s.y1))
+      ctx.lineTo(px(s.x2), py(s.y2))
+    }
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
   // --- Pie de panel ---
   ctx.fillStyle = C.tenue
   ctx.font = '9px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'left'
   ctx.fillText(PISTAS[vista.id] ?? '', ox + 8, oy + S - 6)
-  if (enSombraPropia) {
+  if (conDiff) {
+    ctx.fillStyle = C.error
+    ctx.font = '600 9px system-ui, -apple-system, sans-serif'
+    ctx.textAlign = 'right'
+    ctx.fillText('NO CUADRA', ox + S - 8, oy + S - 6)
+  } else if (enSombraPropia) {
     ctx.fillStyle = '#3b4a70'
     ctx.font = '600 9px system-ui, -apple-system, sans-serif'
     ctx.textAlign = 'right'
@@ -370,7 +435,7 @@ watch([datos, tamPanel, () => props.mostrarOcultas], dibujar)
       <canvas ref="lienzo"></canvas>
     </div>
 
-    <ul class="leyenda">
+    <ul v-if="!ocultarLeyenda" class="leyenda">
       <li><span class="m linea-lt"></span> Líneas de tierra (LT): los cuatro pliegues del diedro</li>
       <li><span class="m linea-vista"></span> Arista vista (línea continua)</li>
       <li><span class="m linea-oculta"></span> Arista oculta (discontinua)</li>

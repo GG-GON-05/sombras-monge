@@ -1,11 +1,29 @@
 # Sistema de Monge · Vistas y Sombras
 
 Aplicación web educativa para practicar **proyecciones ortogonales** y **sombras**
-(propias y arrojadas) sobre figuras hechas con cubos unitarios.
+(propias y arrojadas) sobre figuras hechas con cubos unitarios. Tiene dos modos,
+cada uno con su enlace propio:
+
+### 🔨 Taller — `#/taller`
+
+El ejercicio directo: construyes y ves qué sale.
 
 - Modelas la pieza en 3D haciendo clic sobre las caras de los cubos.
 - La app genera automáticamente las **5 vistas** colocadas como en el examen.
 - Al pulsar **Resolver sombras**, superpone las sombras en todas las vistas a la vez.
+
+### 🎯 Reto — `#/reto`
+
+El ejercicio al revés: la app genera una figura, te enseña **sólo sus vistas**, y
+tú tienes que reconstruirla en 3D.
+
+- Tres niveles, que mueven a la vez el número de cubos, si hay voladizos,
+  cuántas vistas se dan (5 o sólo 3), si se dice el número de cubos, si puedes ir
+  comparando tus propias vistas y si hay cronómetro.
+- Cada reto tiene un número: **el mismo número da siempre la misma figura**, así
+  que se puede compartir por enlace y resolverlo cada uno por su lado.
+- Ayuda opcional: marca en el visor dónde **cabe** cubo y qué cubos **sobran seguro**.
+- Marcador con retos resueltos, racha y mejor tiempo (guardado en el navegador).
 
 ## Instalación
 
@@ -189,21 +207,63 @@ El selector **Luz** ofrece las cuatro diagonales, y cada opción indica entre
 paréntesis hacia dónde manda la sombra en la planta, para poder compararlo de un
 vistazo con la lámina.
 
+## Cómo se corrige el modo reto
+
+Aquí hay una trampa que condiciona todo el diseño: **las vistas no siempre tienen
+una única solución**. Un cubo 2×2×2 macizo (8 cubos) y cuatro cubos colocados «en
+diagonal» dan exactamente las **mismas tres siluetas**. Corrigiendo cubo a cubo se
+rechazarían respuestas perfectamente válidas.
+
+Por eso se corrige **por vistas, no por cubos**: la respuesta es correcta si las
+vistas que genera tu figura son idénticas a las de la propuesta. Es el criterio
+honesto (el enunciado real es «dibuja una figura que cumpla estas vistas») y
+reutiliza tal cual el motor de proyecciones del modo taller. Detalles que importan:
+
+- Nuestras vistas llevan **aristas ocultas**, no sólo siluetas, y eso distingue
+  muchísimos casos que las siluetas por sí solas confunden.
+- Si un nivel sólo da 3 vistas, se comparan **sólo esas 3**: comparar las 5
+  rechazaría respuestas coherentes con lo que se ha visto.
+- Si aciertas con una figura **distinta** de la propuesta, cuenta como acierto y se
+  te avisa. Midiendo por fuerza bruta sobre 450 retos generados (enumerando todas
+  las soluciones posibles dentro de la envolvente), eso pasa en **0 %** de los
+  fáciles, **0,7 %** de los medios y **10 %** de los difíciles — que es justo donde
+  cabe esperarlo, porque son los que dan sólo 3 vistas.
+- Si la forma es correcta pero está colocada en otro sitio de la rejilla, se dice
+  con un mensaje propio en vez de un «incorrecto» a secas.
+
+### La envolvente máxima
+
+```
+permitido(x,y,z) = siluetaPlanta(x,y) ∧ siluetaAlzado(x,z) ∧ siluetaPerfil(y,z)
+```
+
+La intersección de las tres siluetas extruidas tiene dos propiedades que dan mucho
+juego: **toda** solución válida está contenida en ella (así que un cubo puesto
+fuera es un error demostrable, y se marca en rojo al momento), y ella misma es
+siempre una solución válida y la más grande. Los retos fáciles se generan
+coincidiendo con su propia envolvente, de modo que la respuesta natural es correcta.
+
 ## Estructura del código
 
 ```
 src/
-├─ App.vue                   estado general y reparto entre componentes
+├─ App.vue                   armazón: cabecera, pestañas y ruta por hash
+├─ modos/
+│  ├─ ModoTaller.vue         construir y ver vistas y sombras
+│  └─ ModoReto.vue           reconstruir la figura a partir de sus vistas
 ├─ componentes/
-│  ├─ PanelControles.vue     botones y selectores
+│  ├─ PanelControles.vue     barra de configuración del taller
 │  ├─ Visor3D.vue            escena de Three.js e interacción con el ratón
 │  └─ LienzoVistas.vue       las 5 vistas dibujadas en Canvas 2D
 └─ logica/
    ├─ geometria.js           rejilla de cubos, ejemplos, caja envolvente
    ├─ vistas.js              definición de las vistas y cálculo de aristas
-   └─ sombras.js             sombra propia y sombra arrojada
+   ├─ sombras.js             sombra propia y sombra arrojada
+   ├─ reto.js                generador con semilla, envolvente y corrección
+   ├─ progreso.js            marcador en localStorage
+   └─ ruta.js                rutas por hash (#/taller, #/reto?…)
 ```
 
-Todo el código está comentado en español. Los tres ficheros de `src/logica/` son
+Todo el código está comentado en español. Los ficheros de `src/logica/` son
 JavaScript puro (sin Vue ni Three.js), así que se pueden leer y probar por
 separado para entender la geometría.

@@ -17,14 +17,24 @@
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { listaCubos, leer, dentro } from '../logica/geometria.js'
+import { listaCubos, leer, dentro, indice } from '../logica/geometria.js'
 import { caraIluminada, sombraArrojadaEnPlanta } from '../logica/sombras.js'
 
 const props = defineProps({
   rejilla: { type: Array, required: true },
   N: { type: Number, required: true },
-  dirLuz: { type: Array, required: true },
-  sombrasActivas: { type: Boolean, required: true },
+  dirLuz: { type: Array, default: () => [-1, 1, 1] },
+  sombrasActivas: { type: Boolean, default: false },
+
+  // --- Lo que sigue sólo lo usa el MODO RETO ---
+  /**
+   * Casillas donde PODRÍA haber cubo sin contradecir las vistas dadas (la
+   * envolvente máxima). Se dibujan como jaulas de alambre: es la ayuda que hace
+   * llevadero construir a ciegas desde las vistas.
+   */
+  envolvente: { type: Array, default: null },
+  /** Cubos mal puestos (fuera de la envolvente): se pintan en rojo. */
+  celdasErroneas: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['anadirCubo', 'quitarCubo'])
 
@@ -70,12 +80,18 @@ const CARAS_CAJA = [
   { clave: 'detras', normal: [0, 1, 0] },
 ]
 
+/** Colores de un cubo MAL COLOCADO en el modo reto. */
+const COLOR_ERROR = {
+  arriba: 0xe8837a, delante: 0xd9685e, detras: 0xc55349,
+  derecha: 0xe07669, izquierda: 0xcf5c50, abajo: 0xb84a41,
+}
+
 const cacheMateriales = new Map()
-function material(clave, enSombra) {
-  const id = `${clave}-${enSombra}`
+function material(clave, enSombra, erroneo = false) {
+  const id = `${clave}-${enSombra}-${erroneo}`
   if (!cacheMateriales.has(id)) {
-    const color = enSombra ? COLOR_SOMBRA[clave] : COLOR_LUZ[clave]
-    cacheMateriales.set(id, new THREE.MeshBasicMaterial({ color }))
+    const paleta = erroneo ? COLOR_ERROR : enSombra ? COLOR_SOMBRA : COLOR_LUZ
+    cacheMateriales.set(id, new THREE.MeshBasicMaterial({ color: paleta[clave] }))
   }
   return cacheMateriales.get(id)
 }
@@ -157,8 +173,22 @@ function colocarCamara(cubos) {
   const N = props.N
   const caja = new THREE.Box3()
 
-  if (cubos && cubos.length) {
-    for (const c of cubos) {
+  // Con la figura vacía nos apoyamos en la zona posible del reto, si la hay:
+  // así se arranca ya encuadrado sobre donde toca construir.
+  let referencia = cubos
+  if ((!referencia || !referencia.length) && props.envolvente) {
+    referencia = []
+    for (let z = 0; z < N; z++) {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (props.envolvente[indice(x, y, z, N)]) referencia.push({ x, y, z })
+        }
+      }
+    }
+  }
+
+  if (referencia && referencia.length) {
+    for (const c of referencia) {
       const centro = mundoDesdeCelda(c.x, c.y, c.z, N)
       caja.expandByPoint(new THREE.Vector3(centro.x - 0.5, centro.y - 0.5, centro.z - 0.5))
       caja.expandByPoint(new THREE.Vector3(centro.x + 0.5, centro.y + 0.5, centro.z + 0.5))
@@ -200,7 +230,28 @@ function vaciarGrupo(grupo) {
 }
 
 const geometriaCubo = new THREE.BoxGeometry(1, 1, 1)
-let cubosAnteriores = -1
+let cubosAnteriores = 0
+let primerDibujado = true
+
+/** Las 12 aristas de un cubo, como pares de índices sobre sus 8 vértices. */
+const ARISTAS_CUBO = [
+  [0, 1], [1, 3], [3, 2], [2, 0],       // cara inferior
+  [4, 5], [5, 7], [7, 6], [6, 4],       // cara superior
+  [0, 4], [1, 5], [2, 6], [3, 7],       // verticales
+]
+
+/** Añade a `puntos` las 12 aristas del cubo centrado en `centro`, de medio lado `r`. */
+function anadirAristasDeCubo(puntos, centro, r) {
+  const v = []
+  for (let j = 0; j < 8; j++) {
+    v.push(new THREE.Vector3(
+      centro.x + ((j & 1) ? r : -r),
+      centro.y + ((j & 4) ? r : -r),
+      centro.z + ((j & 2) ? r : -r),
+    ))
+  }
+  for (const [a, b] of ARISTAS_CUBO) puntos.push(v[a], v[b])
+}
 
 function reconstruirFigura() {
   if (!escena) return
@@ -210,17 +261,43 @@ function reconstruirFigura() {
 
   const cubos = listaCubos(rejilla, N)
 
-  // Reencuadramos sólo cuando la figura cambia "de golpe" (cargar un ejemplo,
-  // limpiar…). Al poner o quitar cubos de uno en uno la cámara se queda quieta,
-  // que es lo que espera quien está modelando.
-  if (Math.abs(cubos.length - cubosAnteriores) > 1) colocarCamara(cubos)
+  // Reencuadramos al empezar y cuando la figura cambia "de golpe" (cargar un
+  // ejemplo, limpiar, un reto nuevo…). Al poner o quitar cubos de uno en uno la
+  // cámara se queda quieta, que es lo que espera quien está modelando.
+  if (primerDibujado || Math.abs(cubos.length - cubosAnteriores) > 1) colocarCamara(cubos)
+  primerDibujado = false
   cubosAnteriores = cubos.length
 
+  // --- ZONA POSIBLE (modo reto): jaulas de alambre donde cabría un cubo ---
+  // Se dibuja antes que la figura para que quede por detrás visualmente.
+  if (props.envolvente) {
+    const puntos = []
+    for (let z = 0; z < N; z++) {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (!props.envolvente[indice(x, y, z, N)]) continue
+          if (leer(rejilla, x, y, z, N)) continue // ya hay cubo: no hace falta la jaula
+          anadirAristasDeCubo(puntos, mundoDesdeCelda(x, y, z, N), 0.5)
+        }
+      }
+    }
+    if (puntos.length) {
+      const jaulas = new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(puntos),
+        new THREE.LineBasicMaterial({ color: 0x3f6fa8, transparent: true, opacity: 0.5 })
+      )
+      jaulas.raycast = () => {}
+      grupoFigura.add(jaulas)
+    }
+  }
+
   // --- Cubos, con SOMBRA PROPIA cara a cara ---
+  const erroneas = new Set(props.celdasErroneas.map((c) => `${c.x},${c.y},${c.z}`))
   for (const c of cubos) {
+    const erroneo = erroneas.has(`${c.x},${c.y},${c.z}`)
     const materiales = CARAS_CAJA.map(({ clave, normal }) => {
       const enSombra = sombrasActivas && !caraIluminada(normal, dirLuz)
-      return material(clave, enSombra)
+      return material(clave, enSombra, erroneo)
     })
     const malla = new THREE.Mesh(geometriaCubo, materiales)
     malla.position.copy(mundoDesdeCelda(c.x, c.y, c.z, N))
@@ -231,22 +308,8 @@ function reconstruirFigura() {
   // --- Aristas negras de cada cubo (aspecto de dibujo técnico) ---
   if (cubos.length) {
     const puntos = []
-    const ARISTAS = [
-      [0, 1], [1, 3], [3, 2], [2, 0],       // cara inferior
-      [4, 5], [5, 7], [7, 6], [6, 4],       // cara superior
-      [0, 4], [1, 5], [2, 6], [3, 7],       // verticales
-    ]
     for (const c of cubos) {
-      const centro = mundoDesdeCelda(c.x, c.y, c.z, N)
-      const v = []
-      for (let j = 0; j < 8; j++) {
-        v.push(new THREE.Vector3(
-          centro.x + ((j & 1) ? 0.5 : -0.5),
-          centro.y + ((j & 4) ? 0.5 : -0.5),
-          centro.z + ((j & 2) ? 0.5 : -0.5),
-        ))
-      }
-      for (const [a, b] of ARISTAS) puntos.push(v[a], v[b])
+      anadirAristasDeCubo(puntos, mundoDesdeCelda(c.x, c.y, c.z, N), 0.5)
     }
     const geo = new THREE.BufferGeometry().setFromPoints(puntos)
     const lineas = new THREE.LineSegments(
@@ -366,14 +429,14 @@ onBeforeUnmount(() => {
 
 // Rehacemos la figura cuando cambia cualquier dato que la afecte
 watch(
-  () => [props.rejilla, props.dirLuz, props.sombrasActivas],
+  () => [props.rejilla, props.dirLuz, props.sombrasActivas, props.envolvente, props.celdasErroneas],
   () => reconstruirFigura()
 )
 watch(
   () => props.N,
   () => {
     reconstruirEstatico()
-    cubosAnteriores = -1 // fuerza el reencuadre con el nuevo tamaño de rejilla
+    primerDibujado = true // fuerza el reencuadre con el nuevo tamaño de rejilla
     reconstruirFigura()
   }
 )

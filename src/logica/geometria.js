@@ -166,11 +166,30 @@ export function anclarCubos(cubos, N) {
   return cubos.map((c) => ({ x: c.x + dx, y: c.y + dy, z: c.z + dz }))
 }
 
-/** Construye una rejilla a partir de un ejemplo, descartando lo que no quepa. */
-export function rejillaDesdeEjemplo(ejemplo, N) {
+/** Construye una rejilla a partir de una lista de cubos, ignorando los que no quepan. */
+export function rejillaDesdeCubos(cubos, N) {
   const rejilla = rejillaVacia(N)
-  for (const { x, y, z } of anclarCubos(ejemplo.cubos(), N)) {
+  for (const { x, y, z } of cubos) {
     if (dentro(x, y, z, N)) rejilla[indice(x, y, z, N)] = true
   }
   return rejilla
+}
+
+/** Construye una rejilla a partir de un ejemplo, descartando lo que no quepa. */
+export function rejillaDesdeEjemplo(ejemplo, N) {
+  return rejillaDesdeCubos(anclarCubos(ejemplo.cubos(), N), N)
+}
+
+/** ¿Dos rejillas del mismo tamaño tienen exactamente las mismas casillas llenas? */
+export function mismasCeldas(a, b, N) {
+  const total = N * N * N
+  for (let i = 0; i < total; i++) {
+    if (Boolean(a[i]) !== Boolean(b[i])) return false
+  }
+  return true
+}
+
+/** Deja la figura anclada en la esquina izquierda-fondo-suelo dentro de la rejilla. */
+export function rejillaAnclada(rejilla, N) {
+  return rejillaDesdeCubos(anclarCubos(listaCubos(rejilla, N), N), N)
 }
