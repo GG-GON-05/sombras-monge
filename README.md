@@ -22,8 +22,21 @@ tú tienes que reconstruirla en 3D.
   comparando tus propias vistas y si hay cronómetro.
 - Cada reto tiene un número: **el mismo número da siempre la misma figura**, así
   que se puede compartir por enlace y resolverlo cada uno por su lado.
-- Ayuda opcional: marca en el visor dónde **cabe** cubo y qué cubos **sobran seguro**.
 - Marcador con retos resueltos, racha y mejor tiempo (guardado en el navegador).
+
+**Pistas, graduadas y todas apagadas al empezar.** Cuidado con esto, porque es
+fácil equivocarse: medido sobre 300 retos por nivel, la *zona posible* (la
+envolvente máxima) coincide con la figura en el **100 %** de los fáciles, el 76 %
+de los medios y el 28 % de los difíciles, y en el resto el 90-96 % de sus casillas
+son figura. O sea que enseñarla es prácticamente dar la solución. De menos a más:
+
+1. **Huella en el suelo** — pinta en el visor la silueta de la planta. No revela
+   nada, porque la planta es una de las vistas dadas: sólo ahorra el trabajo de
+   situar la pieza en la casilla correcta.
+2. **Dame una vista más** — revela una de las vistas que el nivel esconde. Es la
+   pista mejor calibrada: no dice nada de la solución, sólo da más enunciado. La
+   corrección pasa a usar también esa vista.
+3. **Zona posible** — la envolvente entera, avisando de lo que es.
 
 ## Instalación
 

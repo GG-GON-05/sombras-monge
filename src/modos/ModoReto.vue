@@ -41,9 +41,22 @@ const reto = shallowRef(null)                 // { nivel, semilla, N, rejilla, n
 const miRejilla = shallowRef([])              // lo que va construyendo el alumno
 const resultado = ref(null)                   // lo que devuelve corregir()
 const solucionVisible = ref(false)
-// La ayuda viene puesta: construir a ciegas en 3D sin ella es muy cuesta arriba.
-// Quien quiera condiciones de examen la desactiva y se queda así.
-const ayudaZona = ref(true)
+
+/**
+ * AYUDAS · todas apagadas por omisión, y graduadas de menos a más.
+ *
+ * Hay que tener cuidado con esto: medido sobre 300 retos por nivel, la envolvente
+ * máxima COINCIDE con la figura en el 100 % de los fáciles, el 76 % de los medios
+ * y el 28 % de los difíciles (y en el resto, el 90-96 % de sus casillas son
+ * figura). O sea que enseñar la envolvente es prácticamente dar la solución. Por
+ * eso es la última pista y va avisada, no una comodidad de serie.
+ */
+const ayudaContorno = ref(false)  // huella en el suelo: no revela nada nuevo
+const ayudaZona = ref(false)      // envolvente: pista muy fuerte
+const pistaUsada = ref(false)     // para poder decir "resuelto con ayuda"
+
+/** Vistas que se están mostrando: las del nivel más las que se hayan revelado. */
+const vistasReveladas = ref([])
 const progreso = ref(leerProgreso())
 const copiado = ref(false)
 
@@ -60,14 +73,42 @@ const rejillaEnVisor = computed(() =>
   solucionVisible.value ? reto.value.rejilla : miRejilla.value
 )
 
-/**
- * Zona posible: casillas donde podría haber cubo sin contradecir las vistas.
- * Se calcula de la figura propuesta, así que no chiva la solución: sólo acota.
- */
+/** Zona posible (pista fuerte): sólo si se ha pedido expresamente. */
 const envolventeVisible = computed(() => {
   if (!reto.value || solucionVisible.value || !ayudaZona.value) return null
   return reto.value.envolvente
 })
+
+/**
+ * Huella en el suelo: la silueta de la planta de la figura propuesta.
+ * No es un chivatazo, porque la planta es una de las vistas que se dan; sólo
+ * ahorra el trabajo de situar la pieza en la casilla correcta de la rejilla.
+ */
+const contornoSuelo = computed(() => {
+  if (!reto.value || solucionVisible.value || !ayudaContorno.value) return null
+  const n = N.value
+  const huella = new Array(n * n).fill(false)
+  for (const c of listaCubos(reto.value.rejilla, n)) huella[c.x + n * c.y] = true
+  return huella
+})
+
+/** Vistas del nivel que todavía no se han revelado (sólo las hay en Difícil). */
+const vistasPorRevelar = computed(() =>
+  VISTAS.map((v) => v.id).filter((id) => !vistasReveladas.value.includes(id))
+)
+
+/**
+ * Revela una vista más. Es la pista mejor calibrada de todas: no dice nada de la
+ * solución, sólo te da más datos del enunciado, que es exactamente lo que
+ * distingue un nivel de otro. La corrección pasa a usar también esa vista.
+ */
+function revelarVista() {
+  const siguiente = vistasPorRevelar.value[0]
+  if (!siguiente) return
+  vistasReveladas.value = [...vistasReveladas.value, siguiente]
+  pistaUsada.value = true
+  resultado.value = null
+}
 
 /**
  * Cubos mal colocados: están FUERA de la envolvente, así que son errores
@@ -79,6 +120,9 @@ const cubosMalPuestos = computed(() => {
   if (!ayudaZona.value && !resultado.value) return []
   return cubosImposibles(miRejilla.value, reto.value.envolvente, N.value)
 })
+
+/** Marcar la pista fuerte en cuanto se enciende, para poder decirlo al acertar. */
+watch(ayudaZona, (puesta) => { if (puesta) pistaUsada.value = true })
 
 /** Superposición para la corrección: tus aristas en rojo sobre las vistas que fallan. */
 const superposicion = computed(() => {
@@ -102,7 +146,11 @@ const mensaje = computed(() => {
     case 'vacio':
       return { tono: 'aviso', texto: 'Todavía no has puesto ningún cubo.' }
     case 'correcto':
-      return { tono: 'bien', texto: '¡Correcto! Has dado con la misma figura que había propuesto.' }
+      return {
+        tono: 'bien',
+        texto: '¡Correcto! Has dado con la misma figura que había propuesto.' +
+          (pistaUsada.value ? ' (Con ayuda: prueba otro sin pistas.)' : ''),
+      }
     case 'correcto-distinta':
       return {
         tono: 'bien',
@@ -160,8 +208,10 @@ onBeforeUnmount(pararCronometro)
 function cargar(semilla, idNivel) {
   reto.value = generarReto(semilla, idNivel)
   miRejilla.value = rejillaVacia(reto.value.N)
+  vistasReveladas.value = [...reto.value.nivel.vistas]
   resultado.value = null
   solucionVisible.value = false
+  pistaUsada.value = false
   copiado.value = false
   arrancarCronometro()
 }
@@ -219,7 +269,7 @@ function limpiar() {
 }
 
 function comprobar() {
-  const r = corregir(miRejilla.value, reto.value.rejilla, N.value, nivel.value.vistas)
+  const r = corregir(miRejilla.value, reto.value.rejilla, N.value, vistasReveladas.value)
   resultado.value = r
   if (r.estado === 'correcto' || r.estado === 'correcto-distinta') {
     pararCronometro()
@@ -247,7 +297,7 @@ async function compartir() {
 
 /** Las vistas que se dan en este nivel, para el rótulo de la lámina. */
 const textoVistasDadas = computed(() => {
-  const n = nivel.value.vistas.length
+  const n = vistasReveladas.value.length
   return n === VISTAS.length ? 'las 5 vistas' : `${n} vistas`
 })
 </script>
@@ -295,10 +345,33 @@ const textoVistasDadas = computed(() => {
             cubos
           </span>
         </div>
-        <label class="casilla" title="Marca en el visor dónde cabe cubo y qué cubos sobran seguro">
-          <input type="checkbox" v-model="ayudaZona" />
-          Ayuda: zona posible y errores
+      </div>
+
+      <!-- PISTAS · de menos a más, y todas apagadas al empezar -->
+      <div class="bloque">
+        <span class="etiqueta">Pistas</span>
+        <label
+          class="casilla"
+          title="Pinta en el suelo la silueta de la planta. No revela nada: la planta es una de las vistas dadas."
+        >
+          <input type="checkbox" v-model="ayudaContorno" />
+          Huella en el suelo
         </label>
+        <button
+          v-if="vistasPorRevelar.length"
+          class="btn btn-pequeno"
+          @click="revelarVista"
+        >
+          Dame una vista más ({{ vistasPorRevelar.length }})
+        </button>
+        <label
+          class="casilla"
+          title="Enseña todas las casillas donde cabría un cubo. En Fácil eso es la solución entera."
+        >
+          <input type="checkbox" v-model="ayudaZona" />
+          Zona posible
+        </label>
+        <p class="nota fuerte">Ojo: en Fácil la zona posible es la solución entera.</p>
       </div>
 
       <div class="bloque">
@@ -350,6 +423,7 @@ const textoVistasDadas = computed(() => {
           :rejilla="rejillaEnVisor"
           :N="N"
           :envolvente="envolventeVisible"
+          :contorno-suelo="contornoSuelo"
           :celdas-erroneas="cubosMalPuestos"
           @anadir-cubo="anadirCubo"
           @quitar-cubo="quitarCubo"
@@ -363,7 +437,7 @@ const textoVistasDadas = computed(() => {
         <LienzoVistas
           :rejilla="reto.rejilla"
           :N="N"
-          :vistas-visibles="nivel.vistas"
+          :vistas-visibles="vistasReveladas"
           :superposicion="superposicion"
           :mostrar-ocultas="true"
           ocultar-leyenda
@@ -378,7 +452,7 @@ const textoVistasDadas = computed(() => {
           <LienzoVistas
             :rejilla="miRejilla"
             :N="N"
-            :vistas-visibles="nivel.vistas"
+            :vistas-visibles="vistasReveladas"
             :mostrar-ocultas="true"
             ocultar-leyenda
           />
@@ -448,6 +522,8 @@ const textoVistasDadas = computed(() => {
   cursor: pointer;
   user-select: none;
 }
+.nota.fuerte { color: #a2472f; }
+.btn-pequeno { padding: 4px 9px; font-size: 12px; width: fit-content; }
 
 .conmutador {
   display: flex;

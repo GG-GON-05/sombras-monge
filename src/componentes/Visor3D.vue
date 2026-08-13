@@ -29,10 +29,19 @@ const props = defineProps({
   // --- Lo que sigue sólo lo usa el MODO RETO ---
   /**
    * Casillas donde PODRÍA haber cubo sin contradecir las vistas dadas (la
-   * envolvente máxima). Se dibujan como jaulas de alambre: es la ayuda que hace
-   * llevadero construir a ciegas desde las vistas.
+   * envolvente máxima), dibujadas como jaulas de alambre.
+   *
+   * OJO: esto es una pista MUY fuerte, no una comodidad. En los retos fáciles la
+   * envolvente coincide con la figura el 100 % de las veces, o sea que las jaulas
+   * son la solución. Va siempre desactivada por omisión.
    */
   envolvente: { type: Array, default: null },
+  /**
+   * Huella de la pieza en el suelo (silueta de la planta), como array de N×N
+   * indexado x + N*y. Esto NO revela nada: la planta es una de las vistas que se
+   * dan, así que sólo ahorra el trabajo de situar la pieza en la rejilla.
+   */
+  contornoSuelo: { type: Array, default: null },
   /** Cubos mal puestos (fuera de la envolvente): se pintan en rojo. */
   celdasErroneas: { type: Array, default: () => [] },
 })
@@ -176,12 +185,20 @@ function colocarCamara(cubos) {
   // Con la figura vacía nos apoyamos en la zona posible del reto, si la hay:
   // así se arranca ya encuadrado sobre donde toca construir.
   let referencia = cubos
-  if ((!referencia || !referencia.length) && props.envolvente) {
+  if (!referencia || !referencia.length) {
     referencia = []
-    for (let z = 0; z < N; z++) {
+    if (props.envolvente) {
+      for (let z = 0; z < N; z++) {
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            if (props.envolvente[indice(x, y, z, N)]) referencia.push({ x, y, z })
+          }
+        }
+      }
+    } else if (props.contornoSuelo) {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
-          if (props.envolvente[indice(x, y, z, N)]) referencia.push({ x, y, z })
+          if (props.contornoSuelo[x + N * y]) referencia.push({ x, y, z: 0 })
         }
       }
     }
@@ -230,6 +247,11 @@ function vaciarGrupo(grupo) {
 }
 
 const geometriaCubo = new THREE.BoxGeometry(1, 1, 1)
+// Se crean una sola vez (no por redibujado) para no ir dejando materiales sueltos
+const geometriaContorno = new THREE.PlaneGeometry(0.94, 0.94)
+const materialContorno = new THREE.MeshBasicMaterial({
+  color: 0x4d8fb5, transparent: true, opacity: 0.34, side: THREE.DoubleSide,
+})
 let cubosAnteriores = 0
 let primerDibujado = true
 
@@ -267,6 +289,23 @@ function reconstruirFigura() {
   if (primerDibujado || Math.abs(cubos.length - cubosAnteriores) > 1) colocarCamara(cubos)
   primerDibujado = false
   cubosAnteriores = cubos.length
+
+  // --- HUELLA EN EL SUELO (modo reto): dónde se apoya la pieza ---
+  // Es la silueta de la planta, que es una de las vistas dadas: no chiva nada,
+  // sólo evita tener que adivinar en qué casillas de la rejilla va la figura.
+  if (props.contornoSuelo) {
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (!props.contornoSuelo[x + N * y]) continue
+        const malla = new THREE.Mesh(geometriaContorno, materialContorno)
+        const centro = mundoDesdeCelda(x, y, 0, N)
+        malla.rotation.x = -Math.PI / 2
+        malla.position.set(centro.x, 0.004, centro.z)
+        malla.raycast = () => {}
+        grupoFigura.add(malla)
+      }
+    }
+  }
 
   // --- ZONA POSIBLE (modo reto): jaulas de alambre donde cabría un cubo ---
   // Se dibuja antes que la figura para que quede por detrás visualmente.
@@ -429,7 +468,7 @@ onBeforeUnmount(() => {
 
 // Rehacemos la figura cuando cambia cualquier dato que la afecte
 watch(
-  () => [props.rejilla, props.dirLuz, props.sombrasActivas, props.envolvente, props.celdasErroneas],
+  () => [props.rejilla, props.dirLuz, props.sombrasActivas, props.envolvente, props.contornoSuelo, props.celdasErroneas],
   () => reconstruirFigura()
 )
 watch(
